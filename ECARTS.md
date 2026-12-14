@@ -11,7 +11,7 @@ Ce service implémente le tag `Compte` de [`pawrise-doc/contrat-interface/openap
 | E4 | **Vérification d'e-mail** et **mot de passe oublié** : 5 endpoints, table `email_token` | absent (`email_verified_at` existe mais rien ne le renseigne) | Demandé ; RG10 sans vérification permet de créer un compte avec l'e-mail d'un autre | Ajouter les endpoints et la table ; écran « Mot de passe oublié » dans la maquette (M7) |
 | E5 | Table `login_attempt` | absent | Seuil du 429 `TOO_MANY_ATTEMPTS` de `POST /auth/login` (5 échecs d'affilée en 15 min) | Ajouter la table, ou noter « détail d'implémentation du service AUTH » |
 | E6 | `User.emailVerified` (booléen) dans les réponses | schéma `User` | L'app doit savoir si elle affiche « Confirmez votre adresse » | Ajouter le champ (non cassant, convention 7) |
-| E7 | `DELETE /me` ne vérifie pas `CHIEF_TRANSFER_REQUIRED` et ne touche pas aux chiens | `openapi.yaml` `deleteMe`, Q1 | Les chiens sont dans l'App-DB (API-CORE), pas dans la base d'auth | L'app appelle d'abord l'API-CORE (`DELETE /me/pets-data` ou équivalent, qui renvoie 409 si besoin), puis l'auth. Ou : l'auth publie `user.deleted` et l'API-CORE nettoie. À trancher avec Q1 |
+| E7 | `DELETE /me` : pawrise-auth purge d'abord l'API-CORE (`DELETE /internal/owners/{id}`, jeton de service), qui applique `CHIEF_TRANSFER_REQUIRED` ; nouveau 503 `ACCOUNT_DELETION_UNAVAILABLE` | `openapi.yaml` `deleteMe`, D17, Q1 | Les chiens sont dans l'App-DB (API-CORE). Piste 2 de D17 (l'auth prévient l'API-CORE) : un seul appel pour l'app, pas d'état à moitié supprimé si elle plante entre deux appels | Trancher D17 dans ce sens ; ajouter le 503 à `deleteMe`. Q1 reste ouverte : aujourd'hui tout est effacé (pas encore de métriques à anonymiser) |
 | E8 | Liens entre bases : `pet_owner.id_user`, `device.id_user`… ne peuvent plus être des clés étrangères vers `user_account` | `bdd/sql/pawrise_app_db.sql` | Conséquence de E0 | L'API-CORE garde l'`id` du compte (claim `sub` du JWT) comme référence logique, sans FK, comme pour TimescaleDB |
 | E9 | `device` (jetons push) n'est pas dans ce service | `bdd/sql` | Concerne les notifications, pas l'authentification | Laisser `device` dans l'App-DB (API-CORE) |
 | E10 | `payment_customer_ref` (Stripe) n'est pas dans ce service | `bdd/sql` l. 47 | Concerne les abonnements | Le déplacer dans l'App-DB (table des abonnements) |
@@ -32,6 +32,7 @@ Ce service implémente le tag `Compte` de [`pawrise-doc/contrat-interface/openap
 | `INVALID_OR_EXPIRED_TOKEN` | 400 | lien de vérification ou code de réinitialisation faux, expiré, déjà utilisé, ou brûlé après 5 essais |
 | `INVALID_PROVIDER_TOKEN` | 401 | jeton Apple / Google invalide (signature, `aud`, `iss`, expiration, nonce) |
 | `PROVIDER_EMAIL_NOT_VERIFIED` | 401 | Google indique une adresse non vérifiée |
+| `ACCOUNT_DELETION_UNAVAILABLE` | 503 | `DELETE /me` : l'API-CORE n'a pas pu effacer les données du compte (injoignable, en erreur, jeton de purge refusé) ; le compte n'est pas supprimé |
 | `PROVIDER_NOT_CONFIGURED` | 503 | identifiant client Apple / Google absent de la configuration du serveur |
 | `UNAUTHORIZED` | 401 | jeton d'accès absent, invalide, expiré ou révoqué |
 

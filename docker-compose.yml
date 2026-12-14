@@ -29,6 +29,7 @@ services:
     environment:
       DATABASE_URL: postgresql://pawrise_auth:pawrise_auth@postgres:5432/pawrise_auth
       SMTP_URL: smtp://mailpit:1025
+      API_CORE_INTERNAL_URL: http://host.docker.internal:3000/internal
     ports:
       - "8200:8200"
     depends_on:

@@ -18,6 +18,7 @@ import { SocialController } from './features/auth/social/social.controller';
 import { VerifyEmailController } from './features/auth/verify-email/verify-email.controller';
 import { VerifyEmailHandler } from './features/auth/verify-email/verify-email.handler';
 import { DeleteAccountController } from './features/me/delete-account/delete-account.controller';
+import { DeleteAccountHandler } from './features/me/delete-account/delete-account.handler';
 import { PreferencesController } from './features/me/preferences/preferences.controller';
 import { ProfileController } from './features/me/profile/profile.controller';
 import { AuthGuard } from './features/shared/auth.guard';
@@ -26,6 +27,7 @@ import { PasswordChecks } from './features/shared/password-checks';
 import { Sessions } from './features/shared/sessions';
 import { WellKnownController } from './features/well-known/well-known.controller';
 import { BreachedPasswords } from './infra/breached-passwords';
+import { AccountData, HttpAccountData } from './infra/core-api/account-data';
 import { AccessTokens } from './infra/jwt/access-tokens';
 import { SigningKeys } from './infra/jwt/signing-keys';
 import { Mailer, SmtpMailer } from './infra/mail/mailer';
@@ -61,6 +63,7 @@ const env = loadEnv();
     { provide: APP_FILTER, useClass: ProblemDetailsFilter },
     { provide: APP_GUARD, useClass: ThrottlerGuard },
     { provide: Mailer, useClass: SmtpMailer },
+    { provide: AccountData, useClass: HttpAccountData },
     { provide: PROVIDER_KEYS, useFactory: remoteProviderKeys },
     PrismaService,
     PasswordHasher,
@@ -78,6 +81,7 @@ const env = loadEnv();
     SocialSignInHandler,
     VerifyEmailHandler,
     PasswordResetHandler,
+    DeleteAccountHandler,
   ],
 })
 export class AppModule implements NestModule {

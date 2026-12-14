@@ -1,4 +1,4 @@
-import { createTestApp, registration, resetDatabase, type TestContext } from './helpers';
+import { createTestApp, PURGE_TOKEN, registration, resetDatabase, type TestContext } from './helpers';
 
 describe('Mon profil, préférences, suppression', () => {
   let t: TestContext;
@@ -10,6 +10,7 @@ describe('Mon profil, préférences, suppression', () => {
   });
   beforeEach(async () => {
     await resetDatabase(t.prisma);
+    t.core.reset();
     const session = (await t.http().post('/v1/auth/register').send(registration()).expect(201)).body;
     auth = `Bearer ${session.accessToken}`;
     refreshToken = session.refreshToken;
@@ -123,15 +124,112 @@ describe('Mon profil, préférences, suppression', () => {
     });
   });
 
-  it('DELETE /v1/me supprime le compte, ses sessions et invalide ses jetons', async () => {
-    await t.http().delete('/v1/me').set('Authorization', auth).expect(204);
-    await t.http().get('/v1/me').set('Authorization', auth).expect(401);
-    await t.http().post('/v1/auth/refresh').send({ refreshToken }).expect(401);
-    expect(await t.prisma.consent.count()).toBe(0);
-    await t
-      .http()
-      .post('/v1/auth/login')
-      .send({ email: 'camille.martin@example.com', password: 'chien-oslo-2026' })
-      .expect(401);
+  describe('DELETE /v1/me (D17 : données de l’API-CORE effacées d’abord)', () => {
+    const userId = async () => (await t.prisma.userAccount.findFirstOrThrow()).id;
+
+    const expectAccountKept = async () => {
+      await t.http().get('/v1/me').set('Authorization', auth).expect(200);
+      expect(await t.prisma.userAccount.count()).toBe(1);
+      await t.http().post('/v1/auth/refresh').send({ refreshToken }).expect(200);
+    };
+
+    it('purge les données de l’API-CORE, puis supprime le compte, ses sessions et invalide ses jetons', async () => {
+      const id = await userId();
+      await t
+        .http()
+        .delete('/v1/me')
+        .set('Authorization', auth)
+        .set('X-Request-Id', 'req-suppr-1')
+        .expect(204);
+
+      expect(t.core.requests).toEqual([
+        {
+          method: 'DELETE',
+          url: `/internal/owners/${id}`,
+          authorization: `Bearer ${PURGE_TOKEN}`,
+          requestId: 'req-suppr-1',
+        },
+      ]);
+      await t.http().get('/v1/me').set('Authorization', auth).expect(401);
+      await t.http().post('/v1/auth/refresh').send({ refreshToken }).expect(401);
+      expect(await t.prisma.consent.count()).toBe(0);
+      expect(await t.prisma.userAccount.count()).toBe(0);
+      await t
+        .http()
+        .post('/v1/auth/login')
+        .send({ email: 'camille.martin@example.com', password: 'chien-oslo-2026' })
+        .expect(401);
+    });
+
+    it('ne supprime que ce compte (purge appelée pour lui seul)', async () => {
+      const other = (
+        await t
+          .http()
+          .post('/v1/auth/register')
+          .send(registration({ email: 'bob@example.com' }))
+          .expect(201)
+      ).body;
+      const { id } = await t.prisma.userAccount.findFirstOrThrow({
+        where: { email: 'camille.martin@example.com' },
+      });
+      await t.http().delete('/v1/me').set('Authorization', auth).expect(204);
+      expect(t.core.requests.map((r) => r.url)).toEqual([`/internal/owners/${id}`]);
+      await t.http().get('/v1/me').set('Authorization', `Bearer ${other.accessToken}`).expect(200);
+    });
+
+    it('chef d’un chien partagé : 409 CHIEF_TRANSFER_REQUIRED de l’API-CORE relayé, compte conservé', async () => {
+      t.core.respond(409, {
+        type: 'about:blank',
+        status: 409,
+        code: 'CHIEF_TRANSFER_REQUIRED',
+        title: 'Chief role transfer required',
+        detail: 'Nala',
+      });
+      const res = await t.http().delete('/v1/me').set('Authorization', auth).expect(409);
+      expect(res.headers['content-type']).toMatch(/^application\/problem\+json/);
+      expect(res.body).toMatchObject({ status: 409, code: 'CHIEF_TRANSFER_REQUIRED', detail: 'Nala' });
+      await expectAccountKept();
+    });
+
+    it.each([
+      ['jeton de service refusé', 401],
+      ['erreur interne', 500],
+      ['réponse inattendue', 200],
+    ])('API-CORE en échec (%s) : 503 ACCOUNT_DELETION_UNAVAILABLE, compte conservé', async (_, status) => {
+      t.core.respond(status, { status, code: 'X' });
+      const res = await t.http().delete('/v1/me').set('Authorization', auth).expect(503);
+      expect(res.body).toMatchObject({ status: 503, code: 'ACCOUNT_DELETION_UNAVAILABLE' });
+      expect(JSON.stringify(res.body)).not.toContain(PURGE_TOKEN);
+      await expectAccountKept();
+    });
+
+    it('réessayer après un échec supprime le compte (purge idempotente côté API-CORE)', async () => {
+      t.core.respond(500);
+      await t.http().delete('/v1/me').set('Authorization', auth).expect(503);
+      t.core.respond(204);
+      await t.http().delete('/v1/me').set('Authorization', auth).expect(204);
+      expect(t.core.requests).toHaveLength(2);
+      expect(await t.prisma.userAccount.count()).toBe(0);
+    });
+  });
+});
+
+describe('DELETE /v1/me : API-CORE injoignable', () => {
+  it('503 ACCOUNT_DELETION_UNAVAILABLE, compte conservé', async () => {
+    const t = await createTestApp();
+    try {
+      await resetDatabase(t.prisma);
+      const session = (await t.http().post('/v1/auth/register').send(registration()).expect(201)).body;
+      await t.core.stop();
+      const res = await t
+        .http()
+        .delete('/v1/me')
+        .set('Authorization', `Bearer ${session.accessToken}`)
+        .expect(503);
+      expect(res.body).toMatchObject({ code: 'ACCOUNT_DELETION_UNAVAILABLE' });
+      expect(await t.prisma.userAccount.count()).toBe(1);
+    } finally {
+      await t.close();
+    }
   });
 });

@@ -16,7 +16,7 @@ Service d'authentification de Pawrise Care, en **NestJS** avec sa propre base Po
 | `POST /v1/auth/logout` | Ferme la session de cet appareil |
 | `GET`/`POST /v1/auth/verify-email`, `POST /v1/auth/resend-verification` | Vérification de l'adresse |
 | `POST /v1/auth/forgot-password`, `/reset-password` | Mot de passe oublié (code à 6 chiffres) |
-| `GET`/`PATCH`/`DELETE /v1/me` | Mon profil, suppression du compte |
+| `GET`/`PATCH`/`DELETE /v1/me` | Mon profil, suppression du compte (données de l'API-CORE effacées d'abord, voir ci-dessous) |
 | `GET`/`PATCH /v1/me/preferences` | Les 3 interrupteurs de confidentialité |
 | `GET /.well-known/jwks.json` | Clés publiques des jetons d'accès |
 | `GET /health` | Sonde |
@@ -46,6 +46,22 @@ curl -s localhost:8200/v1/auth/register -H 'content-type: application/json' -d '
 
 L'app iOS l'utilise en mettant `PAWRISE_AUTH_MODE = remote` dans `ios/Config/Local.xcconfig` (voir pawrise-mobile).
 
+## Suppression du compte (D17)
+
+`DELETE /v1/me` appelle d'abord `DELETE {API_CORE_INTERNAL_URL}/owners/{id}` sur l'API-CORE
+(`Authorization: Bearer <ACCOUNT_PURGE_TOKEN>`, même valeur des deux côtés), qui efface chiens, photos, carnet,
+scénario simulé et libère les colliers ; ensuite seulement le compte est supprimé (sessions, consentements,
+identités en cascade). Si la purge échoue, le compte reste et l'app peut réessayer :
+
+| Réponse | Quand |
+|---|---|
+| 204 | Données de l'API-CORE et compte supprimés |
+| 409 `CHIEF_TRANSFER_REQUIRED` | Chef d'un chien qui a un second : transférer le rôle d'abord ; `detail` = noms des chiens ; rien n'est supprimé |
+| 503 `ACCOUNT_DELETION_UNAVAILABLE` | API-CORE injoignable, en erreur, ou jeton de purge absent / différent ; rien n'est supprimé |
+
+En local, lancer aussi pawrise-api-core (port 3000) avec le même `ACCOUNT_PURGE_TOKEN` (valeur de dev dans les deux
+`.env.example`).
+
 ## Tests
 
 ```sh
@@ -54,7 +70,7 @@ npm run test:e2e    # bout en bout sur la base pawrise_auth_test (créée par do
 npm run lint && npm run typecheck
 ```
 
-Les tests de bout en bout couvrent chaque route : codes d'erreur, verrouillage, rotation et vol de jeton de rafraîchissement, Apple / Google avec de faux fournisseurs (nonce, audience, pré-création malveillante), liens et codes par e-mail, consentements.
+Les tests de bout en bout lancent un faux API-CORE local (purge réussie, 409, panne, injoignable). Ils couvrent chaque route : codes d'erreur, verrouillage, rotation et vol de jeton de rafraîchissement, Apple / Google avec de faux fournisseurs (nonce, audience, pré-création malveillante), liens et codes par e-mail, consentements.
 
 ## Architecture
 
@@ -84,8 +100,9 @@ prisma/
 | Apple / Google | Signature JWKS, `iss`, `aud` (liste de clients), âge ≤ 10 min, nonce Apple, `email_verified` ; rattachement sûr d'un compte non vérifié | Guidelines Apple / Google |
 | Liens et codes par e-mail | HMAC-SHA-256 avec secret serveur, usage unique, 24 h / 15 min, 5 essais | ASVS 2.5 |
 | Limites | Par e-mail (verrouillage en base) et par IP (`@nestjs/throttler`, en mémoire : une instance) | ASVS 2.2.1 |
-| RGPD | CGU et partage anonymisé dans `consent`, historisés (RG11–RG14) ; suppression en cascade | RGPD art. 7, 17 |
+| RGPD | CGU et partage anonymisé dans `consent`, historisés (RG11–RG14) ; suppression en cascade, données de l'API-CORE purgées avant le compte (D17) | RGPD art. 7, 17 |
+| Service à service | Purge API-CORE : jeton partagé dédié en `Bearer` (jamais journalisé), distinct du jeton du chatbot ; route `/internal` non exposée | — |
 
 ## Déploiement
 
-`docker build -t pawrise-auth .` : l'image applique les migrations au démarrage puis lance le service sur le port 8200. En production : `JWT_PRIVATE_KEY` (PEM PKCS#8), `EMAIL_TOKEN_SECRET`, `DATABASE_URL`, `SMTP_URL`, `GOOGLE_CLIENT_IDS` sont obligatoires ; `TRUST_PROXY_HOPS` à régler derrière Traefik / Cloudflare.
+`docker build -t pawrise-auth .` : l'image applique les migrations au démarrage puis lance le service sur le port 8200. En production : `JWT_PRIVATE_KEY` (PEM PKCS#8), `EMAIL_TOKEN_SECRET`, `DATABASE_URL`, `SMTP_URL`, `GOOGLE_CLIENT_IDS`, `ACCOUNT_PURGE_TOKEN` (≥ 32 caractères, même valeur que l'API-CORE) sont obligatoires ; `API_CORE_INTERNAL_URL` vise l'API-CORE sur le réseau interne (jamais via Traefik) ; `TRUST_PROXY_HOPS` à régler derrière Traefik / Cloudflare.
