@@ -63,5 +63,9 @@ export const Errors = {
   invalidProviderToken: () => new UnauthorizedError('INVALID_PROVIDER_TOKEN', 'Invalid provider token'),
   providerNotConfigured: () =>
     new AppError(503, 'PROVIDER_NOT_CONFIGURED', 'Sign-in provider not configured on this server'),
+  chiefTransferRequired: (petNames?: string) =>
+    new ConflictError('CHIEF_TRANSFER_REQUIRED', 'Chief role transfer required', petNames),
+  accountDeletionUnavailable: () =>
+    new AppError(503, 'ACCOUNT_DELETION_UNAVAILABLE', 'Account deletion temporarily unavailable'),
   invalidOrExpiredToken: () => new AppError(400, 'INVALID_OR_EXPIRED_TOKEN', 'Invalid or expired token'),
 } as const;

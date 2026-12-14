@@ -48,6 +48,17 @@ export const envSchema = z.object({
   LOGIN_MAX_FAILURES: z.coerce.number().int().positive().default(5),
   LOGIN_WINDOW_MINUTES: z.coerce.number().int().positive().default(15),
 
+  /** Routes internes de l'API-CORE (purge des données d'un compte supprimé, D17). */
+  API_CORE_INTERNAL_URL: z
+    .url()
+    .default('http://localhost:3000/internal')
+    .transform((v) => v.replace(/\/+$/, '')),
+  /** Jeton de service de la purge : même valeur qu'ACCOUNT_PURGE_TOKEN de l'API-CORE. Obligatoire en production. */
+  ACCOUNT_PURGE_TOKEN: z
+    .string()
+    .optional()
+    .transform((v) => (v ? v : undefined)),
+
   /** Derrière Traefik / Cloudflare : nombre de proxys de confiance pour lire l'IP du client. */
   TRUST_PROXY_HOPS: z.coerce.number().int().min(0).default(0),
 });
@@ -62,6 +73,12 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
   }
   if (parsed.data.NODE_ENV === 'production' && !parsed.data.JWT_PRIVATE_KEY) {
     throw new Error('Configuration invalide : JWT_PRIVATE_KEY est obligatoire en production.');
+  }
+  const purgeToken = parsed.data.ACCOUNT_PURGE_TOKEN;
+  if (parsed.data.NODE_ENV === 'production' && (!purgeToken || purgeToken.length < 32)) {
+    throw new Error(
+      'Configuration invalide : ACCOUNT_PURGE_TOKEN (32 caractères minimum) est obligatoire en production.',
+    );
   }
   return parsed.data;
 }
