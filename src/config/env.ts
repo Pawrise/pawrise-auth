@@ -59,6 +59,12 @@ export const envSchema = z.object({
     .optional()
     .transform((v) => (v ? v : undefined)),
 
+  /** Jeton de service de l'annuaire (`POST /internal/users/lookup`) : même valeur que USER_DIRECTORY_TOKEN de l'API-CORE. */
+  USER_DIRECTORY_TOKEN: z
+    .string()
+    .optional()
+    .transform((v) => (v ? v : undefined)),
+
   /** Derrière Traefik / Cloudflare : nombre de proxys de confiance pour lire l'IP du client. */
   TRUST_PROXY_HOPS: z.coerce.number().int().min(0).default(0),
 });
