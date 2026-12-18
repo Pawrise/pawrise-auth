@@ -17,6 +17,8 @@ import { SocialSignInHandler } from './features/auth/social/social-sign-in.handl
 import { SocialController } from './features/auth/social/social.controller';
 import { VerifyEmailController } from './features/auth/verify-email/verify-email.controller';
 import { VerifyEmailHandler } from './features/auth/verify-email/verify-email.handler';
+import { UserDirectoryController } from './features/internal/user-directory/user-directory.controller';
+import { UserDirectoryTokenGuard } from './features/internal/user-directory/user-directory-token.guard';
 import { DeleteAccountController } from './features/me/delete-account/delete-account.controller';
 import { DeleteAccountHandler } from './features/me/delete-account/delete-account.handler';
 import { PreferencesController } from './features/me/preferences/preferences.controller';
@@ -57,6 +59,7 @@ const env = loadEnv();
     PreferencesController,
     DeleteAccountController,
     WellKnownController,
+    UserDirectoryController,
   ],
   providers: [
     { provide: ENV, useValue: env },
@@ -75,6 +78,7 @@ const env = loadEnv();
     EmailTokens,
     PasswordChecks,
     AuthGuard,
+    UserDirectoryTokenGuard,
     RegisterHandler,
     LoginHandler,
     LoginAttempts,

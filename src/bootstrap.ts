@@ -14,6 +14,7 @@ export function configureApp(app: NestExpressApplication): INestApplication {
     exclude: [
       { path: 'health', method: RequestMethod.GET },
       { path: '.well-known/jwks.json', method: RequestMethod.GET },
+      { path: 'internal/users/lookup', method: RequestMethod.POST },
     ],
   });
   app.useGlobalPipes(createValidationPipe());
